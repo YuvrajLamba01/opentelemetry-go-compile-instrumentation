@@ -220,6 +220,14 @@ func GetRulesDigestFile() string {
 	return GetInvocationTemp(rulesDigestFile)
 }
 
+// GetBumpedGoVersionsFile returns the path to the JSON map from absolute
+// module directory to the original "goX.Y" language version for modules whose
+// go.mod directive was raised during setup (#2143).
+func GetBumpedGoVersionsFile() string {
+	const bumpedGoVersionsFile = "bumped_go_versions.json"
+	return GetInvocationTemp(bumpedGoVersionsFile)
+}
+
 // GetAddedImportsFileForProcess returns the per-process import tracking file.
 // Each compile process writes to its own file to avoid inter-process race conditions.
 func GetAddedImportsFileForProcess() string {

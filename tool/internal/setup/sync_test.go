@@ -6,6 +6,7 @@ package setup
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	goversion "go/version"
 	"log/slog"
@@ -1419,4 +1420,48 @@ func main() {
 	require.NoError(t, preserveGodebugDefaults(t.Context(), gomodPath, "1.21"))
 	bumped := run("bumped", "-mod=readonly")
 	assert.Equal(t, plain, bumped)
+}
+
+func TestRecordBumpedGoVersion(t *testing.T) {
+	invDir := t.TempDir()
+	t.Setenv(util.EnvOtelcInvocationDir, invDir)
+
+	modA := filepath.Join(t.TempDir(), "app-a")
+	modB := filepath.Join(t.TempDir(), "app-b")
+	modOld := filepath.Join(t.TempDir(), "app-old")
+	modSame := filepath.Join(t.TempDir(), "app-same")
+	for _, d := range []string{modA, modB, modOld, modSame} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+
+	writeMod := func(dir, ver string) string {
+		p := filepath.Join(dir, "go.mod")
+		require.NoError(t, os.WriteFile(p, []byte("module example.com/m\n\ngo "+ver+"\n"), 0o600))
+		return p
+	}
+
+	// Not bumped: should not create file.
+	pSame := writeMod(modSame, "1.26.0")
+	require.NoError(t, recordBumpedGoVersion(t.Context(), pSame, modSame, "1.26.0"))
+	assert.NoFileExists(t, util.GetBumpedGoVersionsFile())
+
+	// Pre-go1.18: skipped so runtime helpers using `any` stay compilable.
+	pOld := writeMod(modOld, "1.26.0")
+	require.NoError(t, recordBumpedGoVersion(t.Context(), pOld, modOld, "1.17"))
+	assert.NoFileExists(t, util.GetBumpedGoVersionsFile())
+
+	// Bumped modules are merged into one map.
+	pA := writeMod(modA, "1.26.0")
+	require.NoError(t, recordBumpedGoVersion(t.Context(), pA, modA, "1.21"))
+	pB := writeMod(modB, "1.26.0")
+	require.NoError(t, recordBumpedGoVersion(t.Context(), pB, modB, "1.22.3"))
+
+	raw, err := os.ReadFile(util.GetBumpedGoVersionsFile())
+	require.NoError(t, err)
+	var got map[string]string
+	require.NoError(t, json.Unmarshal(raw, &got))
+	assert.Equal(t, map[string]string{
+		filepath.Clean(modA): "go1.21",
+		filepath.Clean(modB): "go1.22.3",
+	}, got)
 }

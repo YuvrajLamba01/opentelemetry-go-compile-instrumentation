@@ -808,6 +808,9 @@ func setupCommandArgs(ctx context.Context, cmd *cli.Command) (string, []string, 
 		// as it prepares the environment for a subsequent toolexec build.
 		return "", nil, ex.Wrapf(err, "cleaning debug artifacts")
 	}
+	if err := os.Remove(util.GetBumpedGoVersionsFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", nil, ex.Wrapf(err, "removing stale %s", util.GetBumpedGoVersionsFile())
+	}
 	return subcmdBuild, WithGoflagsModfile(ctx, args), nil
 }
 
@@ -1420,6 +1423,9 @@ func runGoBuildLocked(
 	// Clean up import tracking files from previous builds at the start
 	// to prevent stale data from affecting this build.
 	instrument.CleanupImportTrackingFiles()
+	if err := os.Remove(util.GetBumpedGoVersionsFile()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, ex.Wrapf(err, "removing stale %s", util.GetBumpedGoVersionsFile())
+	}
 	if err := cleanupOwnedSession(); err != nil {
 		return nil, ex.Wrapf(err, "cleaning the session directory")
 	}

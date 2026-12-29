@@ -505,6 +505,169 @@ func TestRaiseLangFlag(t *testing.T) {
 	}
 }
 
+func TestLowerLangFlag(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		targetLang string
+		expected   []string
+	}{
+		{
+			name:       "empty target leaves args unchanged",
+			args:       []string{"compile", "-lang=go1.26", "file.go"},
+			targetLang: "",
+			expected:   []string{"compile", "-lang=go1.26", "file.go"},
+		},
+		{
+			name:       "absent -lang is left untouched",
+			args:       []string{"compile", "-o", "out.a", "file.go"},
+			targetLang: "go1.21",
+			expected:   []string{"compile", "-o", "out.a", "file.go"},
+		},
+		{
+			name:       "lowers equals -lang flag",
+			args:       []string{"compile", "-o", "out.a", "-lang=go1.26", "file.go"},
+			targetLang: "go1.21",
+			expected:   []string{"compile", "-o", "out.a", "-lang=go1.21", "file.go"},
+		},
+		{
+			name:       "lowers separated -lang flag",
+			args:       []string{"compile", "-o", "out.a", "-lang", "go1.26", "file.go"},
+			targetLang: "1.21",
+			expected:   []string{"compile", "-o", "out.a", "-lang", "go1.21", "file.go"},
+		},
+		{
+			name:       "does not raise lower existing -lang",
+			args:       []string{"compile", "-o", "out.a", "-lang=go1.20", "file.go"},
+			targetLang: "go1.21",
+			expected:   []string{"compile", "-o", "out.a", "-lang=go1.20", "file.go"},
+		},
+		{
+			name:       "leaves equal existing -lang unchanged",
+			args:       []string{"compile", "-o", "out.a", "-lang=go1.21", "file.go"},
+			targetLang: "go1.21",
+			expected:   []string{"compile", "-o", "out.a", "-lang=go1.21", "file.go"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			orig := slices.Clone(tt.args)
+			res := lowerLangFlag(tt.args, tt.targetLang)
+			assert.Equal(t, tt.expected, res)
+			assert.Equal(t, orig, tt.args, "original slice must not be mutated")
+		})
+	}
+}
+
+func TestBumpedGoLangForCompile(t *testing.T) {
+	invDir := t.TempDir()
+	t.Setenv(util.EnvOtelcInvocationDir, invDir)
+
+	// Missing file returns empty.
+	assert.Empty(t, bumpedGoLangForCompile([]string{"compile", "-p", "main", "main.go"}))
+
+	root := t.TempDir()
+	modApp := filepath.Join(root, "app")
+	modSub := filepath.Join(modApp, "sub")
+	modSibling := filepath.Join(root, "app2")
+	modExternal := filepath.Join(root, "ext")
+	for _, d := range []string{modApp, modSub, modSibling, modExternal} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
+
+	data, err := json.Marshal(map[string]string{
+		modApp: "go1.21",
+		modSub: "go1.23",
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(util.GetBumpedGoVersionsFile(), data, 0o600))
+
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{
+			name: "matches main module file",
+			args: []string{"compile", "-p", "main", "-lang=go1.26", filepath.Join(modApp, "main.go")},
+			want: "go1.21",
+		},
+		{
+			name: "prefers longest matching nested module",
+			args: []string{"compile", "-p", "example.com/sub", "-lang=go1.26", filepath.Join(modSub, "sub.go")},
+			want: "go1.23",
+		},
+		{
+			name: "does not match sibling prefix",
+			args: []string{"compile", "-p", "example.com/app2", "-lang=go1.26", filepath.Join(modSibling, "main.go")},
+			want: "",
+		},
+		{
+			name: "does not match external dependency",
+			args: []string{"compile", "-p", "example.com/ext", "-lang=go1.26", filepath.Join(modExternal, "lib.go")},
+			want: "",
+		},
+		{
+			name: "skips -p import path ending in .go",
+			args: []string{"compile", "-p", filepath.Join(modApp, "nats.go"), "-lang=go1.26", filepath.Join(modExternal, "lib.go")},
+			want: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, bumpedGoLangForCompile(tt.args))
+		})
+	}
+}
+
+func TestLowerLangFlag_PreservesLoopSemantics(t *testing.T) {
+	dir := t.TempDir()
+	mainGo := `package main
+
+import "fmt"
+
+func main() {
+	var fs []func()
+	for i := 0; i < 3; i++ {
+		fs = append(fs, func() { fmt.Print(i) })
+	}
+	for _, f := range fs {
+		f()
+	}
+}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/loop\n\ngo 1.26.0\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.go"), []byte(mainGo), 0o600))
+
+	buildAndRun := func(name string, gcflags string) string {
+		bin := filepath.Join(dir, name)
+		if build.Default.GOOS == "windows" {
+			bin += ".exe"
+		}
+		args := []string{"build", "-o", bin}
+		if gcflags != "" {
+			args = append(args, "-gcflags="+gcflags)
+		}
+		args = append(args, ".")
+		buildCmd := exec.CommandContext(t.Context(), "go", args...)
+		buildCmd.Dir = dir
+		out, err := buildCmd.CombinedOutput()
+		require.NoErrorf(t, err, "go %v failed: %s", args, string(out))
+		runCmd := exec.CommandContext(t.Context(), bin)
+		runCmd.Dir = dir
+		got, err := runCmd.Output()
+		require.NoError(t, err)
+		return string(got)
+	}
+
+	assert.Equal(t, "012", buildAndRun("bumped", ""))
+	loweredArgs := lowerLangFlag([]string{"compile", "-lang=go1.26", "main.go"}, "go1.21")
+	assert.Equal(t, "go1.21", util.FindFlagValue(loweredArgs, "-lang"))
+	assert.Equal(t, "333", buildAndRun("lowered", "example.com/loop=-lang="+util.FindFlagValue(loweredArgs, "-lang")))
+}
+
 func TestInterceptVetUsesPreservedCgoSource(t *testing.T) {
 	tempDir := t.TempDir()
 	configPath := filepath.Join(tempDir, "vet.cfg")

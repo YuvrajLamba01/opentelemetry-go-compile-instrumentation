@@ -191,39 +191,88 @@ func stripCompleteFlag(args []string) []string {
 	return args
 }
 
+func normalizeLangVersion(lang string) string {
+	if lang == "" {
+		return ""
+	}
+	if strings.HasPrefix(lang, "go") {
+		return lang
+	}
+	return "go" + lang
+}
+
+func replaceLangFlag(args []string, targetLang string) []string {
+	res := slices.Clone(args)
+	for i, arg := range res {
+		if arg == "-lang" && i+1 < len(res) {
+			res[i+1] = targetLang
+			return res
+		}
+		if strings.HasPrefix(arg, "-lang=") {
+			res[i] = "-lang=" + targetLang
+			return res
+		}
+	}
+	return append([]string{args[0], "-lang", targetLang}, args[1:]...)
+}
+
 // raiseLangFlag updates or inserts the -lang flag on the compile command so it
 // is at least targetLang. It never lowers an existing -lang setting.
 func raiseLangFlag(args []string, targetLang string) []string {
-	if targetLang == "" {
+	if targetLang == "" || len(args) == 0 {
 		return args
 	}
-	if len(args) == 0 {
+	if currentLang := util.FindFlagValue(args, "-lang"); currentLang != "" {
+		if version.Compare(normalizeLangVersion(currentLang), targetLang) >= 0 {
+			return args
+		}
+	}
+	return replaceLangFlag(args, targetLang)
+}
+
+// lowerLangFlag updates an existing -lang flag on the compile command when it
+// is newer than targetLang. It leaves commands without -lang untouched.
+func lowerLangFlag(args []string, targetLang string) []string {
+	targetNorm := normalizeLangVersion(targetLang)
+	if targetNorm == "" || len(args) == 0 {
 		return args
 	}
 	currentLang := util.FindFlagValue(args, "-lang")
-	if currentLang != "" {
-		currentNorm := currentLang
-		if !strings.HasPrefix(currentNorm, "go") {
-			currentNorm = "go" + currentNorm
-		}
-		if version.Compare(currentNorm, targetLang) >= 0 {
-			return args
-		}
-		res := slices.Clone(args)
-		for i, arg := range res {
-			if arg == "-lang" && i+1 < len(res) {
-				res[i+1] = targetLang
-				break
-			}
-			if strings.HasPrefix(arg, "-lang=") {
-				res[i] = "-lang=" + targetLang
-				break
-			}
-		}
-		return res
+	if currentLang == "" || version.Compare(normalizeLangVersion(currentLang), targetNorm) <= 0 {
+		return args
 	}
+	return replaceLangFlag(args, targetNorm)
+}
 
-	return append([]string{args[0], "-lang", targetLang}, args[1:]...)
+// bumpedGoLangForCompile returns the original "goX.Y" language version if any
+// source file in args belongs to a module recorded in GetBumpedGoVersionsFile.
+// Nested modules resolve to the longest matching directory prefix.
+func bumpedGoLangForCompile(args []string) string {
+	raw, err := os.ReadFile(util.GetBumpedGoVersionsFile())
+	if err != nil {
+		return ""
+	}
+	var bumped map[string]string
+	if err = json.Unmarshal(raw, &bumped); err != nil || len(bumped) == 0 {
+		return ""
+	}
+	bestLen := -1
+	bestLang := ""
+	for _, src := range packageSourceFiles(args) {
+		cleanSrc := filepath.Clean(src)
+		for modDir, lang := range bumped {
+			cleanMod := filepath.Clean(modDir)
+			rel, relErr := filepath.Rel(cleanMod, cleanSrc)
+			if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				continue
+			}
+			if len(cleanMod) > bestLen {
+				bestLen = len(cleanMod)
+				bestLang = lang
+			}
+		}
+	}
+	return bestLang
 }
 
 // resolvePackageName reads the package clause from the compile command's own
@@ -311,6 +360,11 @@ func interceptCompileWithNested(ctx context.Context, args []string, nested bool)
 		compileArgs:      args,
 		importConfigPath: importCfgPath,
 		nested:           nested,
+	}
+
+	if origLang := bumpedGoLangForCompile(args); origLang != "" {
+		ip.compileArgs = lowerLangFlag(ip.compileArgs, origLang)
+		args = ip.compileArgs
 	}
 
 	allSet, excluded, err := ip.loadCompileRuleSets(ctx, util.FindFlagValue(args, "-p"))

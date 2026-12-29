@@ -5,9 +5,12 @@ package setup
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	goversion "go/version"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -157,14 +160,14 @@ func runModTidy(ctx context.Context, moduleDir string) error {
 	for retry := 0; ; retry++ {
 		err := util.RunCmdInDir(ctx, moduleDir, "go", "mod", "tidy", modfileFlag(ctx, true))
 		if err == nil {
-			return preserveGodebugDefaults(ctx, goModFile, beforeGoVersion)
+			return afterModTidyBump(ctx, goModFile, moduleDir, beforeGoVersion)
 		}
 		if ctx.Err() != nil || retry == maxTidyRetries {
 			return giveUp(err)
 		}
 		output, rerunErr := tidyErrors(ctx, moduleDir)
 		if rerunErr == nil {
-			return preserveGodebugDefaults(ctx, goModFile, beforeGoVersion)
+			return afterModTidyBump(ctx, goModFile, moduleDir, beforeGoVersion)
 		}
 		if ctx.Err() != nil || len(innerAmbiguousModules(output)) == 0 {
 			return giveUp(err)
@@ -192,6 +195,13 @@ func runModTidy(ctx context.Context, moduleDir string) error {
 			"go mod tidy found packages in more than one module; requiring the inner modules",
 			"modules", required)
 	}
+}
+
+func afterModTidyBump(ctx context.Context, goModFile, moduleDir, beforeGoVersion string) error {
+	if err := preserveGodebugDefaults(ctx, goModFile, beforeGoVersion); err != nil {
+		return err
+	}
+	return recordBumpedGoVersion(ctx, goModFile, moduleDir, beforeGoVersion)
 }
 
 // preserveGodebugDefaults writes "godebug default=go<beforeGoVersion>" when
@@ -233,6 +243,64 @@ func preserveGodebugDefaults(ctx context.Context, goModFile, beforeGoVersion str
 		"default", beforeGo,
 		"old", beforeGoVersion,
 		"new", after.Go.Version)
+	return nil
+}
+
+// recordBumpedGoVersion records a module's original go language version in
+// GetBumpedGoVersionsFile when go mod tidy raised its go directive, so toolexec
+// can lower -lang back to match the module's original semantics (#2143).
+func recordBumpedGoVersion(ctx context.Context, goModFile, moduleDir, beforeGoVersion string) error {
+	if beforeGoVersion == "" {
+		return nil
+	}
+	after, err := parseGoMod(goModFile)
+	if err != nil || after.Go == nil {
+		return err
+	}
+	beforeGo := "go" + beforeGoVersion
+	afterGo := "go" + after.Go.Version
+	if !goversion.IsValid(beforeGo) || goversion.Compare(afterGo, beforeGo) <= 0 {
+		return nil
+	}
+	// Generated runtime helpers use the predeclared "any" identifier (Go 1.18+).
+	if goversion.Compare(beforeGo, "go1.18") < 0 {
+		util.LoggerFromContext(ctx).DebugContext(ctx,
+			"skipping -lang preservation for pre-go1.18 module",
+			"old", beforeGoVersion,
+			"new", after.Go.Version)
+		return nil
+	}
+	absDir, err := filepath.Abs(moduleDir)
+	if err != nil {
+		return ex.Wrapf(err, "resolving module dir %s", moduleDir)
+	}
+	absDir = filepath.Clean(absDir)
+
+	path := util.GetBumpedGoVersionsFile()
+	bumped := make(map[string]string)
+	if raw, readErr := os.ReadFile(path); readErr == nil {
+		if unmarshalErr := json.Unmarshal(raw, &bumped); unmarshalErr != nil {
+			bumped = make(map[string]string)
+		}
+	} else if !errors.Is(readErr, fs.ErrNotExist) {
+		return ex.Wrapf(readErr, "reading %s", path)
+	}
+	bumped[absDir] = beforeGo
+	data, err := json.Marshal(bumped)
+	if err != nil {
+		return ex.Wrapf(err, "marshaling %s", path)
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return ex.Wrapf(err, "creating directory for %s", path)
+	}
+	if err = util.WriteFileAtomic(path, data, 0o644); err != nil {
+		return ex.Wrapf(err, "writing %s", path)
+	}
+	util.LoggerFromContext(ctx).InfoContext(ctx,
+		"recorded bumped module go version for -lang preservation",
+		"dir", absDir,
+		"old", beforeGo,
+		"new", afterGo)
 	return nil
 }
 
