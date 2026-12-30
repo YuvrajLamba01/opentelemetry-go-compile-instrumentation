@@ -35,8 +35,10 @@ func callIgnored(stmt dst.Stmt, enclosing callEnclosure) bool {
 // runtime.HooksSuppressed), so a goroutine that the function starts, as in go
 // f() or go func() {...}(), runs with hooks on, and so does a function literal
 // that runs after the function returns. A function without a call of its own
-// (see ast.FuncHasCall) is left alone. So are the functions of package
-// runtime, which can run without a goroutine.
+// (see ast.FuncHasCall) is left alone. So are functions marked //go:nosplit
+// (since SuppressHooks/UnsuppressHooks are not //go:nosplit and defer adds
+// runtime.deferreturn) and the functions of package runtime, which can run
+// without a goroutine.
 func (ip *instrumentPhase) applyIgnoredFuncs(root *dst.File) bool {
 	if ip.isSuppressHooksPackage() {
 		return false
@@ -44,7 +46,8 @@ func (ip *instrumentPhase) applyIgnoredFuncs(root *dst.File) bool {
 	modified := false
 	for _, decl := range root.Decls {
 		funcDecl, ok := decl.(*dst.FuncDecl)
-		if ok && funcIgnored(funcDecl) && ast.FuncHasCall(funcDecl) {
+		if ok && funcIgnored(funcDecl) && ast.FuncHasCall(funcDecl) &&
+			!ast.FuncLeadHasDirective(funcDecl, util.DirectiveGoNosplit) {
 			funcDecl.Body.List = append(suppressFuncHooksStmts(), funcDecl.Body.List...)
 			modified = true
 		}

@@ -136,6 +136,23 @@ func hooked() {}
 	assert.NotContains(t, renderFile(t, root), "SuppressHooks")
 }
 
+func TestApplyIgnoredFuncs_SkipsNosplitFunction(t *testing.T) {
+	const source = `package main
+
+//go:nosplit
+//otelc:ignore
+func lowLevel() {
+	helper()
+}
+
+func helper() {}
+`
+	root := parseFile(t, source)
+
+	assert.False(t, newTestPhase().applyIgnoredFuncs(root))
+	assert.Equal(t, renderFile(t, parseFile(t, source)), renderFile(t, root))
+}
+
 func TestApplyIgnoredFuncs_DeduplicatesLinknameDecls(t *testing.T) {
 	ip := newTestPhase()
 	ip.compileArgs = []string{"-p", "example.com/app"}
