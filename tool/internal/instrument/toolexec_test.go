@@ -610,7 +610,13 @@ func TestBumpedGoLangForCompile(t *testing.T) {
 		},
 		{
 			name: "skips -p import path ending in .go",
-			args: []string{"compile", "-p", filepath.Join(modApp, "nats.go"), "-lang=go1.26", filepath.Join(modExternal, "lib.go")},
+			args: []string{
+				"compile",
+				"-p",
+				filepath.Join(modApp, "nats.go"),
+				"-lang=go1.26",
+				filepath.Join(modExternal, "lib.go"),
+			},
 			want: "",
 		},
 	}
@@ -638,10 +644,13 @@ func main() {
 	}
 }
 `
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/loop\n\ngo 1.26.0\n"), 0o600))
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/loop\n\ngo 1.26.0\n"), 0o600),
+	)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "main.go"), []byte(mainGo), 0o600))
 
-	buildAndRun := func(name string, gcflags string) string {
+	buildAndRun := func(name, gcflags string) string {
 		bin := filepath.Join(dir, name)
 		if build.Default.GOOS == "windows" {
 			bin += ".exe"

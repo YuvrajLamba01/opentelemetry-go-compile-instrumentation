@@ -293,7 +293,8 @@ func recordBumpedGoVersion(ctx context.Context, goModFile, moduleDir, beforeGoVe
 	if err = os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return ex.Wrapf(err, "creating directory for %s", path)
 	}
-	if err = util.WriteFileAtomic(path, data, 0o644); err != nil {
+	const perm = 0o644
+	if err = util.WriteFileAtomic(path, data, perm); err != nil {
 		return ex.Wrapf(err, "writing %s", path)
 	}
 	util.LoggerFromContext(ctx).InfoContext(ctx,
