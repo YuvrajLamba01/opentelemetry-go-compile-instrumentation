@@ -265,7 +265,9 @@ func rsetUsesImplements(rset *rule.InstRuleSet) bool {
 		) ||
 		anyRule(rset.CallRules, func(r *rule.InstCallRule) bool { return usesImplementsHelper(r.Replace) }) ||
 		anyRule(rset.LitRules, func(r *rule.InstLitRule) bool {
-			return slices.ContainsFunc(r.Field, func(f *rule.InstLitField) bool { return usesImplementsHelper(f.Wrap) })
+			return usesImplementsHelper(r.Pointer) ||
+				usesImplementsHelper(r.Value) ||
+				slices.ContainsFunc(r.Field, func(f *rule.InstLitField) bool { return usesImplementsHelper(f.Wrap) })
 		})
 }
 

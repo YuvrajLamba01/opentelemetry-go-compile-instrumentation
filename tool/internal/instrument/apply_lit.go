@@ -33,11 +33,13 @@ func (ip *instrumentPhase) applyLitRule(ctx context.Context, r *rule.InstLitRule
 		if pointerTmpl, err = newCallTemplate(r.Pointer); err != nil {
 			return false, ex.Wrapf(err, "failed to compile pointer template for %s", r.StructLiteral)
 		}
+		pointerTmpl.typeInfo = ip.fileTypes()
 	}
 	if r.Value != "" {
 		if valueTmpl, err = newCallTemplate(r.Value); err != nil {
 			return false, ex.Wrapf(err, "failed to compile value template for %s", r.StructLiteral)
 		}
+		valueTmpl.typeInfo = ip.fileTypes()
 	}
 
 	var matched []litWithEnclosingFunc

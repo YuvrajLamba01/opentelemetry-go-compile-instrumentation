@@ -486,6 +486,18 @@ func TestRsetUsesImplements(t *testing.T) {
 	assert.True(t, rsetUsesImplements(rset))
 
 	rset = newSet()
+	rset.AddLitRule(file, &rule.InstLitRule{
+		Pointer: `w({{ .FuncArgumentThatImplements "context.Context" }}, {{ . }})`,
+	})
+	assert.True(t, rsetUsesImplements(rset))
+
+	rset = newSet()
+	rset.AddLitRule(file, &rule.InstLitRule{
+		Value: `w({{ .FuncReturnThatImplements "error" }}, {{ . }})`,
+	})
+	assert.True(t, rsetUsesImplements(rset))
+
+	rset = newSet()
 	rset.AddStructRule(file, &rule.InstStructRule{Struct: rule.StructSelector{Exported: new(true)}})
 	assert.False(t, rsetUsesImplements(rset))
 
@@ -541,6 +553,79 @@ func TestLitRule_ThatImplementsHelpers(t *testing.T) {
 	got, err := ast.RenderExpr(timeout)
 	require.NoError(t, err)
 	assert.Equal(t, "wrap(c, 0)", got, "*ReqCtx implements context.Context")
+}
+
+func TestLitRule_WrapLiteralThatImplementsHelpers(t *testing.T) {
+	t.Run("pointer", func(t *testing.T) {
+		ip, root := setupImplementsPhase(t, literalSource)
+		require.NotNil(t, ip.ensureMethodCallInfo(t.Context()))
+		require.NoError(t, ip.methodCallInfo.firstTypeError)
+
+		r := &rule.InstLitRule{
+			InstBaseRule:  rule.InstBaseRule{Name: "wrap_client_ptr"},
+			StructLiteral: "net/http.Client",
+			ImportPath:    "net/http",
+			TypeName:      "Client",
+			Pointer:       `wrap({{ .FuncArgumentThatImplements "context.Context" }}, {{ . }})`,
+		}
+		changed, err := ip.applyLitRule(t.Context(), r, root)
+		require.NoError(t, err)
+		require.True(t, changed)
+
+		var retExpr dst.Expr
+		dst.Inspect(root, func(node dst.Node) bool {
+			if ret, ok := node.(*dst.ReturnStmt); ok && len(ret.Results) == 1 {
+				retExpr = ret.Results[0]
+			}
+			return retExpr == nil
+		})
+		require.NotNil(t, retExpr)
+		got, err := ast.RenderExpr(retExpr)
+		require.NoError(t, err)
+		assert.Equal(t, "wrap(c, &http.Client{Timeout: 0})", got)
+	})
+
+	t.Run("value", func(t *testing.T) {
+		const valueSource = `package sample
+
+import (
+	"context"
+	"net/http"
+)
+
+type ReqCtx struct{ context.Context }
+
+func handle(c *ReqCtx) http.Client {
+	return http.Client{Timeout: 0}
+}
+`
+		ip, root := setupImplementsPhase(t, valueSource)
+		require.NotNil(t, ip.ensureMethodCallInfo(t.Context()))
+		require.NoError(t, ip.methodCallInfo.firstTypeError)
+
+		r := &rule.InstLitRule{
+			InstBaseRule:  rule.InstBaseRule{Name: "wrap_client_val"},
+			StructLiteral: "net/http.Client",
+			ImportPath:    "net/http",
+			TypeName:      "Client",
+			Value:         `wrap({{ .FuncArgumentThatImplements "context.Context" }}, {{ . }})`,
+		}
+		changed, err := ip.applyLitRule(t.Context(), r, root)
+		require.NoError(t, err)
+		require.True(t, changed)
+
+		var retExpr dst.Expr
+		dst.Inspect(root, func(node dst.Node) bool {
+			if ret, ok := node.(*dst.ReturnStmt); ok && len(ret.Results) == 1 {
+				retExpr = ret.Results[0]
+			}
+			return retExpr == nil
+		})
+		require.NotNil(t, retExpr)
+		got, err := ast.RenderExpr(retExpr)
+		require.NoError(t, err)
+		assert.Equal(t, "wrap(c, http.Client{Timeout: 0})", got)
+	})
 }
 
 func TestThatImplementsHelpers_FuncLit(t *testing.T) {
