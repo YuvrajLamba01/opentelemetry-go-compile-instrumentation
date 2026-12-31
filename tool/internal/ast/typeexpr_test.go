@@ -109,7 +109,7 @@ func TestTypeExprMatches(t *testing.T) {
 		t.Run(tt.filter+" vs "+tt.source, func(t *testing.T) {
 			tn, err := parseTypeName(tt.filter)
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, tn.matches(typeOf(t, tt.source), imports))
+			assert.Equal(t, tt.want, tn.matches(typeOf(t, tt.source), imports, nil))
 		})
 	}
 }

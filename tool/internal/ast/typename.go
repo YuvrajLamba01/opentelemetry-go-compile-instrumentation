@@ -47,21 +47,71 @@ func parseTypeName(s string) (parsedTypeName, error) {
 	return parsedTypeName{pointer: m[1] == "*", importPath: m[2], name: m[3]}, nil
 }
 
+// FuncTypeParamNames returns the type parameter names in scope for funcDecl's
+// signature: those declared on the function itself and those named on its
+// receiver type (for example, error in func (b box[error]) get() error). It
+// returns nil when funcDecl has no type parameters.
+func FuncTypeParamNames(funcDecl *dst.FuncDecl) map[string]bool {
+	if funcDecl == nil {
+		return nil
+	}
+	var names map[string]bool
+	add := func(name string) {
+		if name == "" || name == "_" {
+			return
+		}
+		if names == nil {
+			names = make(map[string]bool)
+		}
+		names[name] = true
+	}
+	if funcDecl.Type != nil && funcDecl.Type.TypeParams != nil {
+		for _, field := range funcDecl.Type.TypeParams.List {
+			for _, ident := range field.Names {
+				add(ident.Name)
+			}
+		}
+	}
+	if funcDecl.Recv != nil && len(funcDecl.Recv.List) > 0 {
+		recvType := funcDecl.Recv.List[0].Type
+		if star, ok := recvType.(*dst.StarExpr); ok {
+			recvType = star.X
+		}
+		switch rt := recvType.(type) {
+		case *dst.IndexExpr:
+			if ident, ok := rt.Index.(*dst.Ident); ok {
+				add(ident.Name)
+			}
+		case *dst.IndexListExpr:
+			for _, idx := range rt.Indices {
+				if ident, ok := idx.(*dst.Ident); ok {
+					add(ident.Name)
+				}
+			}
+		}
+	}
+	return names
+}
+
 // matches reports whether the dst.Expr node represents this type. imports
 // resolves the local identifier used at node's use site (an import alias, or
 // the default package name when unaliased) to that package's real import
 // path; see importAliasMap. It may be nil, e.g. for hand-built AST nodes in
 // tests that have no backing *dst.File, in which case matching falls back to
-// comparing against importPath's last segment.
-func (t parsedTypeName) matches(node dst.Expr, imports map[string]string) bool {
+// comparing against importPath's last segment. shadowed holds type parameter
+// names in scope that must not match an unqualified identifier.
+func (t parsedTypeName) matches(node dst.Expr, imports map[string]string, shadowed map[string]bool) bool {
 	if t.composite != nil {
-		return t.composite.matches(node, imports)
+		return t.composite.matches(node, imports, shadowed)
 	}
 	if paren, ok := node.(*dst.ParenExpr); ok {
-		return t.matches(paren.X, imports)
+		return t.matches(paren.X, imports, shadowed)
 	}
 	switch n := node.(type) {
 	case *dst.Ident:
+		if n.Path == "" && shadowed[n.Name] {
+			return false
+		}
 		return !t.pointer && t.importPath == n.Path && t.name == n.Name
 
 	case *dst.SelectorExpr:
@@ -88,15 +138,15 @@ func (t parsedTypeName) matches(node dst.Expr, imports map[string]string) bool {
 
 	case *dst.StarExpr:
 		inner := parsedTypeName{importPath: t.importPath, name: t.name}
-		return t.pointer && inner.matches(n.X, imports)
+		return t.pointer && inner.matches(n.X, imports, shadowed)
 
 	case *dst.IndexExpr:
 		// Generic type with a single type parameter (e.g. Seq[T]).
-		return !t.pointer && t.matches(n.X, imports)
+		return !t.pointer && t.matches(n.X, imports, shadowed)
 
 	case *dst.IndexListExpr:
 		// Generic type with multiple type parameters (e.g. Map[K, V]).
-		return !t.pointer && t.matches(n.X, imports)
+		return !t.pointer && t.matches(n.X, imports, shadowed)
 
 	case *dst.InterfaceType:
 		// Only the empty interface matches "any".
@@ -119,7 +169,12 @@ func (t parsedTypeName) matches(node dst.Expr, imports map[string]string) bool {
 // fieldListContainsType reports whether any field in fields has a type that
 // matches typeStr.
 // Returns an error when typeStr cannot be parsed.
-func fieldListContainsType(fields *dst.FieldList, typeStr string, imports map[string]string) (bool, error) {
+func fieldListContainsType(
+	fields *dst.FieldList,
+	typeStr string,
+	imports map[string]string,
+	shadowed map[string]bool,
+) (bool, error) {
 	if fields == nil || len(fields.List) == 0 {
 		return false, nil
 	}
@@ -128,7 +183,7 @@ func fieldListContainsType(fields *dst.FieldList, typeStr string, imports map[st
 		return false, err
 	}
 	for _, field := range fields.List {
-		if tn.matches(field.Type, imports) {
+		if tn.matches(field.Type, imports, shadowed) {
 			return true, nil
 		}
 	}
@@ -141,11 +196,22 @@ func fieldListContainsType(fields *dst.FieldList, typeStr string, imports map[st
 // is available
 // Returns an error when typeStr cannot be parsed.
 func MatchesTypeName(node dst.Expr, typeStr string, imports map[string]string) (bool, error) {
+	return MatchesTypeNameWithShadowed(node, typeStr, imports, nil)
+}
+
+// MatchesTypeNameWithShadowed is like MatchesTypeName, except that unqualified
+// identifiers whose names appear in shadowed do not match.
+func MatchesTypeNameWithShadowed(
+	node dst.Expr,
+	typeStr string,
+	imports map[string]string,
+	shadowed map[string]bool,
+) (bool, error) {
 	tn, err := parseTypeName(typeStr)
 	if err != nil {
 		return false, err
 	}
-	return tn.matches(node, imports), nil
+	return tn.matches(node, imports, shadowed), nil
 }
 
 // ParseInterfaceName splits an interface type name of the form [pkg.]Name into

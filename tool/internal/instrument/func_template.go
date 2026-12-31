@@ -171,9 +171,10 @@ func (d *funcTemplateData) FuncReturnCount() int {
 // usage: {{ .FuncArgumentOfType "context.Context" }}
 func (d *funcTemplateData) FuncArgumentOfType(typeStr string) (string, error) {
 	args := d.arguments() // ensures synthetic names are assigned first
+	shadowed := ast.FuncTypeParamNames(d.funcDecl)
 	idx := 0
 	for _, field := range d.funcDecl.Type.Params.List {
-		matched, err := ast.MatchesTypeName(field.Type, typeStr, d.imports)
+		matched, err := ast.MatchesTypeNameWithShadowed(field.Type, typeStr, d.imports, shadowed)
 		if err != nil {
 			return "", err
 		}
@@ -193,9 +194,10 @@ func (d *funcTemplateData) FuncReturnOfType(typeStr string) (string, error) {
 	if d.funcDecl.Type.Results == nil {
 		return "", nil
 	}
+	shadowed := ast.FuncTypeParamNames(d.funcDecl)
 	idx := 0
 	for _, field := range d.funcDecl.Type.Results.List {
-		matched, err := ast.MatchesTypeName(field.Type, typeStr, d.imports)
+		matched, err := ast.MatchesTypeNameWithShadowed(field.Type, typeStr, d.imports, shadowed)
 		if err != nil {
 			return "", err
 		}

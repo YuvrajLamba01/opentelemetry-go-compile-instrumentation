@@ -310,34 +310,34 @@ func (p *typeExprParser) parseTypeList() ([]*typeExpr, bool) {
 // matches reports whether node has the type the filter describes. Every part
 // of the type has to match: []string does not match []int, and map[string]any
 // does not match map[string]string.
-func (e *typeExpr) matches(node dst.Expr, imports map[string]string) bool {
+func (e *typeExpr) matches(node dst.Expr, imports map[string]string, shadowed map[string]bool) bool {
 	if paren, ok := node.(*dst.ParenExpr); ok {
-		return e.matches(paren.X, imports)
+		return e.matches(paren.X, imports, shadowed)
 	}
 	switch e.kind {
 	case kindNamed:
-		return parsedTypeName{importPath: e.importPath, name: e.name}.matches(node, imports)
+		return parsedTypeName{importPath: e.importPath, name: e.name}.matches(node, imports, shadowed)
 	case kindPointer:
 		star, ok := node.(*dst.StarExpr)
-		return ok && e.elem.matches(star.X, imports)
+		return ok && e.elem.matches(star.X, imports, shadowed)
 	case kindSlice:
 		arr, ok := node.(*dst.ArrayType)
-		return ok && arr.Len == nil && e.elem.matches(arr.Elt, imports)
+		return ok && arr.Len == nil && e.elem.matches(arr.Elt, imports, shadowed)
 	case kindArray:
 		arr, ok := node.(*dst.ArrayType)
-		return ok && arr.Len != nil && arrayLengthText(arr.Len) == e.length && e.elem.matches(arr.Elt, imports)
+		return ok && arr.Len != nil && arrayLengthText(arr.Len) == e.length && e.elem.matches(arr.Elt, imports, shadowed)
 	case kindVariadic:
 		ell, ok := node.(*dst.Ellipsis)
-		return ok && ell.Elt != nil && e.elem.matches(ell.Elt, imports)
+		return ok && ell.Elt != nil && e.elem.matches(ell.Elt, imports, shadowed)
 	case kindMap:
 		m, ok := node.(*dst.MapType)
-		return ok && e.key.matches(m.Key, imports) && e.elem.matches(m.Value, imports)
+		return ok && e.key.matches(m.Key, imports, shadowed) && e.elem.matches(m.Value, imports, shadowed)
 	case kindChan:
 		ch, ok := node.(*dst.ChanType)
-		return ok && ch.Dir == e.dir && e.elem.matches(ch.Value, imports)
+		return ok && ch.Dir == e.dir && e.elem.matches(ch.Value, imports, shadowed)
 	case kindFunc:
 		fn, ok := node.(*dst.FuncType)
-		return ok && e.matchesFunc(fn, imports)
+		return ok && e.matchesFunc(fn, imports, shadowed)
 	case kindEmptyStruct:
 		st, ok := node.(*dst.StructType)
 		return ok && (st.Fields == nil || len(st.Fields.List) == 0)
@@ -346,14 +346,20 @@ func (e *typeExpr) matches(node dst.Expr, imports map[string]string) bool {
 }
 
 // matchesFunc compares the parameter and result types of fn, one by one.
-func (e *typeExpr) matchesFunc(fn *dst.FuncType, imports map[string]string) bool {
-	return matchesTypeList(e.params, fn.Params, imports) && matchesTypeList(e.results, fn.Results, imports)
+func (e *typeExpr) matchesFunc(fn *dst.FuncType, imports map[string]string, shadowed map[string]bool) bool {
+	return matchesTypeList(e.params, fn.Params, imports, shadowed) &&
+		matchesTypeList(e.results, fn.Results, imports, shadowed)
 }
 
 // matchesTypeList reports whether fields holds exactly the wanted types, in
 // order. A field that declares several names, as in a, b int, counts once for
 // each name.
-func matchesTypeList(want []*typeExpr, fields *dst.FieldList, imports map[string]string) bool {
+func matchesTypeList(
+	want []*typeExpr,
+	fields *dst.FieldList,
+	imports map[string]string,
+	shadowed map[string]bool,
+) bool {
 	var got []dst.Expr
 	if fields != nil {
 		for _, field := range fields.List {
@@ -366,7 +372,7 @@ func matchesTypeList(want []*typeExpr, fields *dst.FieldList, imports map[string
 		return false
 	}
 	for i, w := range want {
-		if !w.matches(got[i], imports) {
+		if !w.matches(got[i], imports, shadowed) {
 			return false
 		}
 	}

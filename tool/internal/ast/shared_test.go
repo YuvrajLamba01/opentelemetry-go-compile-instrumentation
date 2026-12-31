@@ -1419,6 +1419,90 @@ func TestFuncDeclMatchesFilters_CompositeFilters(t *testing.T) {
 	}
 }
 
+func TestFuncDeclMatchesFilters_ShadowedTypeParams(t *testing.T) {
+	src := `package main
+
+type box[T any] struct{}
+
+func shadowFunc[error any](v error) error { return v }
+func shadowSlice[error any](v []error) []error { return v }
+func (b box[error]) shadowRecv(v error) error { return v }
+func (b *box[K, error]) shadowPtrRecv(v K) error { return nil }
+func unshadowed[T any](v T) error { return nil }
+`
+	root := parseSource(t, src)
+	decls := make(map[string]*dst.FuncDecl)
+	for _, d := range root.Decls {
+		if fn, ok := d.(*dst.FuncDecl); ok {
+			decls[fn.Name.Name] = fn
+		}
+	}
+
+	tests := []struct {
+		name string
+		fn   string
+		rule *rule.InstFuncRule
+		want bool
+	}{
+		{
+			name: "function type param shadows signature_contains return",
+			fn:   "shadowFunc",
+			rule: &rule.InstFuncRule{SignatureContains: &rule.FuncSignature{Returns: []string{"error"}}},
+			want: false,
+		},
+		{
+			name: "function type param shadows param and result",
+			fn:   "shadowFunc",
+			rule: &rule.InstFuncRule{Param: "error", Result: "error"},
+			want: false,
+		},
+		{
+			name: "function type param shadows last_result",
+			fn:   "shadowFunc",
+			rule: &rule.InstFuncRule{LastResult: "error"},
+			want: false,
+		},
+		{
+			name: "function type param shadows exact signature",
+			fn:   "shadowFunc",
+			rule: &rule.InstFuncRule{Signature: &rule.FuncSignature{Args: []string{"error"}, Returns: []string{"error"}}},
+			want: false,
+		},
+		{
+			name: "function type param shadows composite slice return",
+			fn:   "shadowSlice",
+			rule: &rule.InstFuncRule{Result: "[]error"},
+			want: false,
+		},
+		{
+			name: "receiver type param shadows return",
+			fn:   "shadowRecv",
+			rule: &rule.InstFuncRule{SignatureContains: &rule.FuncSignature{Returns: []string{"error"}}},
+			want: false,
+		},
+		{
+			name: "pointer receiver second type param shadows return",
+			fn:   "shadowPtrRecv",
+			rule: &rule.InstFuncRule{LastResult: "error"},
+			want: false,
+		},
+		{
+			name: "distinct type param does not shadow error",
+			fn:   "unshadowed",
+			rule: &rule.InstFuncRule{LastResult: "error"},
+			want: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ok, err := funcDeclMatchesFilters(decls[tt.fn], tt.rule, root, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ok)
+		})
+	}
+}
+
 func TestFindFuncDeclsReportingReturnsEveryInit(t *testing.T) {
 	src := `package main
 

@@ -283,6 +283,47 @@ func TestFuncTemplateData_FuncReturnOfTypeComposite(t *testing.T) {
 	assert.Empty(t, v)
 }
 
+func TestFuncTemplateData_ShadowedTypeParams(t *testing.T) {
+	t.Run("function type param shadows error", func(t *testing.T) {
+		funcDecl := parseFunc(t, "package main\nfunc shadow[error any](v error) error { return v }")
+		data := newFuncTemplateData(funcDecl, nil, nil, "h1")
+
+		arg, err := data.FuncArgumentOfType("error")
+		require.NoError(t, err)
+		assert.Empty(t, arg)
+
+		ret, err := data.FuncReturnOfType("error")
+		require.NoError(t, err)
+		assert.Empty(t, ret)
+	})
+
+	t.Run("receiver type param shadows error", func(t *testing.T) {
+		funcDecl := parseFunc(t, "package main\nfunc (b box[error]) get(v error) error { return v }")
+		data := newFuncTemplateData(funcDecl, nil, nil, "h1")
+
+		arg, err := data.FuncArgumentOfType("error")
+		require.NoError(t, err)
+		assert.Empty(t, arg)
+
+		ret, err := data.FuncReturnOfType("error")
+		require.NoError(t, err)
+		assert.Empty(t, ret)
+	})
+
+	t.Run("unshadowed error still matches with unrelated type param", func(t *testing.T) {
+		funcDecl := parseFunc(t, "package main\nfunc ok[T any](v T, e error) error { return e }")
+		data := newFuncTemplateData(funcDecl, nil, nil, "h1")
+
+		arg, err := data.FuncArgumentOfType("error")
+		require.NoError(t, err)
+		assert.Equal(t, "e", arg)
+
+		ret, err := data.FuncReturnOfType("error")
+		require.NoError(t, err)
+		assert.Equal(t, "_unnamedRetVal_h1_0", ret)
+	})
+}
+
 func TestMaskedFuncTemplateData_CoversAndMasksTargets(t *testing.T) {
 	funcDecl := parseFunc(t, `package main
 func Foo(a int, b error) (int, error) { return a, b }

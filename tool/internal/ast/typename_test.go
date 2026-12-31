@@ -206,7 +206,7 @@ func TestTypeNameMatches(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tn, err := parseTypeName(tt.typeStr)
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, tn.matches(tt.node, nil))
+			assert.Equal(t, tt.want, tn.matches(tt.node, nil, nil))
 		})
 	}
 }
@@ -223,13 +223,13 @@ func TestTypeNameMatches_PreResolvedIdentPath(t *testing.T) {
 
 	t.Run("matches via ident.Path", func(t *testing.T) {
 		imports := map[string]string{"http": "example.com/other/http"}
-		assert.True(t, tn.matches(node, imports))
+		assert.True(t, tn.matches(node, imports, nil))
 	})
 
 	t.Run("mismatched import path does not match", func(t *testing.T) {
 		other, parseErr := parseTypeName("example.com/other/http.Request")
 		require.NoError(t, parseErr)
-		assert.False(t, other.matches(node, nil))
+		assert.False(t, other.matches(node, nil, nil))
 	})
 }
 
@@ -245,19 +245,19 @@ func TestTypeNameMatches_FullyQualifiedMultiSegmentImport(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("no import context falls back to path-tail match", func(t *testing.T) {
-		assert.True(t, tn.matches(node, nil))
+		assert.True(t, tn.matches(node, nil, nil))
 	})
 
 	t.Run("resolved import context matches", func(t *testing.T) {
 		imports := map[string]string{"http": "net/http"}
-		assert.True(t, tn.matches(node, imports))
+		assert.True(t, tn.matches(node, imports, nil))
 	})
 
 	t.Run("import context resolving to a different package does not match", func(t *testing.T) {
 		// "http" is aliased to an unrelated package in this (contrived) file;
 		// the real import path wins over the bare identifier text.
 		imports := map[string]string{"http": "example.com/other/http"}
-		assert.False(t, tn.matches(node, imports))
+		assert.False(t, tn.matches(node, imports, nil))
 	})
 }
 
@@ -274,11 +274,11 @@ func TestTypeNameMatches_ImportAliasResolution(t *testing.T) {
 		require.NoError(t, err)
 
 		imports := map[string]string{"althttp": "net/http"}
-		assert.True(t, tn.matches(node, imports))
+		assert.True(t, tn.matches(node, imports, nil))
 
 		// Without import context, the tail fallback can't know "althttp" means
 		// net/http, so it correctly declines to match rather than guessing.
-		assert.False(t, tn.matches(node, nil))
+		assert.False(t, tn.matches(node, nil, nil))
 	})
 
 	t.Run("colliding last path segments are disambiguated", func(t *testing.T) {
@@ -293,12 +293,12 @@ func TestTypeNameMatches_ImportAliasResolution(t *testing.T) {
 		require.NoError(t, err)
 
 		importsText := map[string]string{"template": "text/template"}
-		assert.True(t, textTemplate.matches(node, importsText))
-		assert.False(t, htmlTemplate.matches(node, importsText))
+		assert.True(t, textTemplate.matches(node, importsText, nil))
+		assert.False(t, htmlTemplate.matches(node, importsText, nil))
 
 		importsHTML := map[string]string{"template": "html/template"}
-		assert.False(t, textTemplate.matches(node, importsHTML))
-		assert.True(t, htmlTemplate.matches(node, importsHTML))
+		assert.False(t, textTemplate.matches(node, importsHTML, nil))
+		assert.True(t, htmlTemplate.matches(node, importsHTML, nil))
 	})
 }
 
@@ -336,8 +336,8 @@ func f(r *http.Request) {}
 
 		// Non-nil but without "http": the file's imports are known, and "http"
 		// isn't one of them.
-		assert.False(t, tn.matches(node, map[string]string{"fmt": "fmt"}))
-		assert.False(t, tn.matches(node, map[string]string{}))
+		assert.False(t, tn.matches(node, map[string]string{"fmt": "fmt"}, nil))
+		assert.False(t, tn.matches(node, map[string]string{}, nil))
 	})
 
 	t.Run("nil import map still falls back to the path tail", func(t *testing.T) {
@@ -345,7 +345,7 @@ func f(r *http.Request) {}
 		tn, err := parseTypeName("net/http.Request")
 		require.NoError(t, err)
 
-		assert.True(t, tn.matches(node, nil))
+		assert.True(t, tn.matches(node, nil, nil))
 	})
 }
 
@@ -790,7 +790,7 @@ func TestDefaultImportAlias(t *testing.T) {
 
 func mustContains(t *testing.T, fields *dst.FieldList, typeStr string) bool {
 	t.Helper()
-	ok, err := fieldListContainsType(fields, typeStr, nil)
+	ok, err := fieldListContainsType(fields, typeStr, nil, nil)
 	require.NoError(t, err)
 	return ok
 }
@@ -822,7 +822,7 @@ func TestFieldListContainsType(t *testing.T) {
 	assert.False(t, mustContains(t, nil, "error"))
 	assert.False(t, mustContains(t, &dst.FieldList{}, "error"))
 
-	_, err := fieldListContainsType(fields, "[]", nil)
+	_, err := fieldListContainsType(fields, "[]", nil, nil)
 	assert.Error(t, err)
 }
 
