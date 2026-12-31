@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -54,7 +55,7 @@ func ClientFromContext(ctx context.Context) *Client {
 		return nil
 	}
 	if dir := os.Getenv(util.EnvOtelcBuildServerDir); dir != "" &&
-		filepath.Clean(dir) != filepath.Clean(util.GetInvocationDir()) {
+		!sameInvocationDir(dir, util.GetInvocationDir()) {
 		util.LoggerFromContext(ctx).DebugContext(ctx, "ignoring build server for another invocation", "directory", dir)
 		return nil
 	}
@@ -65,6 +66,14 @@ func ClientFromContext(ctx context.Context) *Client {
 		return nil
 	}
 	return c
+}
+
+func sameInvocationDir(a, b string) bool {
+	ca, cb := filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
 }
 
 // NewClient constructs a Client for addr ("unix:<path>" or "tcp:<host:port>")

@@ -732,6 +732,13 @@ func TestClientFromEnvInvocationDirBinding(t *testing.T) {
 
 	t.Setenv(util.EnvOtelcInvocationDir, otherDir)
 	assert.Nil(t, ClientFromEnv(), "client must ignore server bound to a different invocation directory")
+
+	if runtime.GOOS == "windows" {
+		t.Setenv(util.EnvOtelcBuildServerDir, strings.ToLower(invDir))
+		t.Setenv(util.EnvOtelcInvocationDir, strings.ToUpper(invDir))
+		client = ClientFromEnv()
+		require.NotNil(t, client, "client must match invocation directory case-insensitively on Windows")
+	}
 }
 
 func TestServerConfigMemoAndHelpers(t *testing.T) {
