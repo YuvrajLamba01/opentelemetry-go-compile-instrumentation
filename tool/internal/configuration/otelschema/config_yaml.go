@@ -90,6 +90,7 @@ func (j *OpenTelemetryConfiguration) UnmarshalYAML(node *yaml.Node) error {
 		LogLevel                   *SeverityNumber              `yaml:"log_level,omitempty"`
 		AttributeLimits            *AttributeLimits             `yaml:"attribute_limits,omitempty"`
 		Disabled                   *bool                        `yaml:"disabled,omitempty"`
+		Distribution               Distribution                 `yaml:"distribution,omitempty"`
 		FileFormat                 string                       `yaml:"file_format"`
 		LoggerProvider             *LoggerProvider              `yaml:"logger_provider,omitempty"`
 		MeterProvider              *MeterProvider               `yaml:"meter_provider,omitempty"`
@@ -106,6 +107,9 @@ func (j *OpenTelemetryConfiguration) UnmarshalYAML(node *yaml.Node) error {
 
 	if sh.AttributeLimits != nil {
 		sh.Plain.AttributeLimits = sh.AttributeLimits
+	}
+	if sh.Distribution != nil {
+		sh.Plain.Distribution = sh.Distribution
 	}
 
 	sh.Plain.FileFormat = sh.FileFormat

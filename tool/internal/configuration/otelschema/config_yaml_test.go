@@ -344,6 +344,9 @@ disabled: true
 log_level: debug
 attribute_limits:
   attribute_count_limit: 128
+distribution:
+  vendor:
+    enabled: true
 logger_provider: {}
 meter_provider: {}
 tracer_provider: {}
@@ -356,6 +359,7 @@ instrumentation/development: {}
 				Disabled:                   new(true),
 				LogLevel:                   new(SeverityNumberDebug),
 				AttributeLimits:            &AttributeLimits{AttributeCountLimit: new(128)},
+				Distribution:               Distribution{"vendor": {"enabled": true}},
 				LoggerProvider:             &LoggerProvider{},
 				MeterProvider:              &MeterProvider{},
 				TracerProvider:             &TracerProvider{},
@@ -363,6 +367,11 @@ instrumentation/development: {}
 				Resource:                   &Resource{},
 				InstrumentationDevelopment: &ExperimentalInstrumentation{},
 			},
+		},
+		{
+			name:    "invalid distribution type",
+			input:   "file_format: \"1.2\"\ndistribution: not-a-map\n",
+			wantErr: newErrUnmarshal(&OpenTelemetryConfiguration{}),
 		},
 	})
 }
