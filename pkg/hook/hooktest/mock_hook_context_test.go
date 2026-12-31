@@ -130,6 +130,10 @@ func TestMockHookContext_ParamOperationsAndBounds(t *testing.T) {
 	if ctx.GetParam(-1) != nil {
 		t.Error("expected GetParam(-1) to be nil")
 	}
+	ctx.SetParam(-1, "ignored")
+	if ctx.GetParamCount() != 0 {
+		t.Errorf("expected GetParamCount() to stay 0 after SetParam(-1), got %d", ctx.GetParamCount())
+	}
 	if ctx.GetParam(0) != nil {
 		t.Error("expected GetParam(0) to be nil")
 	}
@@ -162,6 +166,10 @@ func TestMockHookContext_ReturnValOperationsAndBounds(t *testing.T) {
 	// Out-of-bounds and negative index lookups
 	if ctx.GetReturnVal(-1) != nil {
 		t.Error("expected GetReturnVal(-1) to be nil")
+	}
+	ctx.SetReturnVal(-1, "ignored")
+	if ctx.GetReturnValCount() != 0 {
+		t.Errorf("expected GetReturnValCount() to stay 0 after SetReturnVal(-1), got %d", ctx.GetReturnValCount())
 	}
 	if ctx.GetReturnVal(0) != nil {
 		t.Error("expected GetReturnVal(0) to be nil")

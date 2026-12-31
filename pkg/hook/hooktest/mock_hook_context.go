@@ -63,6 +63,9 @@ func (m *MockHookContext) GetParam(idx int) interface{} {
 }
 
 func (m *MockHookContext) SetParam(idx int, val interface{}) {
+	if idx < 0 {
+		return
+	}
 	for len(m.Params) <= idx {
 		m.Params = append(m.Params, nil)
 	}
@@ -78,6 +81,9 @@ func (m *MockHookContext) GetReturnVal(idx int) interface{} {
 }
 
 func (m *MockHookContext) SetReturnVal(idx int, val interface{}) {
+	if idx < 0 {
+		return
+	}
 	for len(m.ReturnVals) <= idx {
 		m.ReturnVals = append(m.ReturnVals, nil)
 	}
