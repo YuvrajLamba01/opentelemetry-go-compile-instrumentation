@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"regexp"
 	"strings"
+	"text/template"
 
 	"go.opentelemetry.io/otelc/tool/ex"
 )
@@ -93,11 +94,21 @@ func (r *InstLitRule) validate() error {
 	if len(r.Field) == 0 && !hasPointer && !hasLitValue {
 		return ex.Newf("set_fields must list at least one field, or wrap_literal must set pointer or value")
 	}
-	if hasPointer && !replacePlaceholderPattern.MatchString(r.Pointer) {
-		return ex.Newf("pointer must contain {{ . }} placeholder (also accepts {{.}}, {{- . -}}, etc.)")
+	if hasPointer {
+		if !replacePlaceholderPattern.MatchString(r.Pointer) {
+			return ex.Newf("pointer must contain {{ . }} placeholder (also accepts {{.}}, {{- . -}}, etc.)")
+		}
+		if _, err := template.New("call").Parse(r.Pointer); err != nil {
+			return ex.Wrapf(err, "invalid pointer template syntax: %q", r.Pointer)
+		}
 	}
-	if hasLitValue && !replacePlaceholderPattern.MatchString(r.Value) {
-		return ex.Newf("value must contain {{ . }} placeholder (also accepts {{.}}, {{- . -}}, etc.)")
+	if hasLitValue {
+		if !replacePlaceholderPattern.MatchString(r.Value) {
+			return ex.Newf("value must contain {{ . }} placeholder (also accepts {{.}}, {{- . -}}, etc.)")
+		}
+		if _, err := template.New("call").Parse(r.Value); err != nil {
+			return ex.Wrapf(err, "invalid value template syntax: %q", r.Value)
+		}
 	}
 	seen := make(map[string]bool, len(r.Field))
 	for i, f := range r.Field {
@@ -119,10 +130,15 @@ func (r *InstLitRule) validate() error {
 		if !hasValue && !hasWrap {
 			return ex.Newf("field[%d] must set one of value or wrap", i)
 		}
-		if hasWrap && !replacePlaceholderPattern.MatchString(f.Wrap) {
-			return ex.Newf(
-				"field[%d].wrap must contain {{ . }} placeholder (also accepts {{.}}, {{- . -}}, etc.)", i,
-			)
+		if hasWrap {
+			if !replacePlaceholderPattern.MatchString(f.Wrap) {
+				return ex.Newf(
+					"field[%d].wrap must contain {{ . }} placeholder (also accepts {{.}}, {{- . -}}, etc.)", i,
+				)
+			}
+			if _, err := template.New("call").Parse(f.Wrap); err != nil {
+				return ex.Wrapf(err, "invalid field[%d].wrap template syntax: %q", i, f.Wrap)
+			}
 		}
 		if seen[f.Name] {
 			return ex.Newf("field %q is set more than once", f.Name)

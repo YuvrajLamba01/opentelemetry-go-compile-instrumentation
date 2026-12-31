@@ -236,6 +236,38 @@ field:
 			errContains: "field[0].wrap must contain {{ . }} placeholder",
 		},
 		{
+			name: "wrap_literal pointer invalid template syntax",
+			yaml: `
+struct_literal: net/http.Transport
+pointer: 'wrap({{ . }}) {{ unclosed'
+`,
+			ruleName:    "bad",
+			wantErr:     true,
+			errContains: "invalid pointer template syntax",
+		},
+		{
+			name: "wrap_literal value invalid template syntax",
+			yaml: `
+struct_literal: net/http.Transport
+value: 'fmt.Sprintf("{{ if }}", {{ . }})'
+`,
+			ruleName:    "bad",
+			wantErr:     true,
+			errContains: "invalid value template syntax",
+		},
+		{
+			name: "field wrap invalid template syntax",
+			yaml: `
+struct_literal: net/http.Client
+field:
+  - name: Transport
+    wrap: 'otelhttp.NewTransport({{ . }}) {{ if }}'
+`,
+			ruleName:    "bad",
+			wantErr:     true,
+			errContains: "invalid field[0].wrap template syntax",
+		},
+		{
 			name: "field name with surrounding space",
 			yaml: `
 struct_literal: net/http.Transport
