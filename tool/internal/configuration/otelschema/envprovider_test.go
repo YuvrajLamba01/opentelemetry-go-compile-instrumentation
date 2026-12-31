@@ -215,6 +215,36 @@ func TestReplaceEnvVar(t *testing.T) {
 			input:   "key: $${STRING_VALUE:-${BAD:NAME}}",
 			wantErr: true,
 		},
+		{
+			name:  "consecutive escaped dollar pairs in regular text",
+			input: "key: a$$$$b",
+			want:  "key: a$$b",
+		},
+		{
+			name:  "three consecutive escaped dollar pairs in regular text",
+			input: "key: a$$$$$$b",
+			want:  "key: a$$$b",
+		},
+		{
+			name:  "escaped dollar pair at EOF",
+			input: "key: a$$",
+			want:  "key: a$",
+		},
+		{
+			name:  "odd run of three dollars in default value is not double-unescaped",
+			input: "key: ${UNDEFINED:-bar$$$baz}",
+			want:  "key: bar$$baz",
+		},
+		{
+			name:  "consecutive escaped dollars inside escaped var default",
+			input: "key: $${FOO:-bar$$$$baz}",
+			want:  "key: ${FOO:-bar$$baz}",
+		},
+		{
+			name:  "escaped dollar pair inside default value",
+			input: "key: ${UNDEFINED:-bar$$baz}",
+			want:  "key: bar$baz",
+		},
 	}
 
 	for _, tt := range tests {

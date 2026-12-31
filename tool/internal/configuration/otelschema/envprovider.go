@@ -7,6 +7,7 @@
 package otelschema
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"regexp"
@@ -39,18 +40,21 @@ func ParseYAML(file []byte) (*OpenTelemetryConfiguration, error) {
 }
 
 func replaceEnvVars(input []byte) ([]byte, error) {
-	doubleDollarSignsRegexp := regexp.MustCompile(`\$\$([^{$])`)
-	envVarRegexp := regexp.MustCompile(`([$]*)\{([a-zA-Z_][a-zA-Z0-9_]*-?[^}]*)\}`)
+	// Match env-var expressions first so dollar runs immediately preceding `{...}`
+	// are handled by expandEnvMatch instead of being collapsed prematurely.
+	// Standalone runs of `$$...` outside env-var expressions are unescaped once here
+	// (preventing double-unescaping inside default values).
+	tokenRegexp := regexp.MustCompile(`([$]*)\{([a-zA-Z_][a-zA-Z0-9_]*-?[^}]*)\}|([$]{2,})`)
 	validationRegexp := regexp.MustCompile(validationPattern)
 
-	out := doubleDollarSignsRegexp.ReplaceAllFunc(input, func(s []byte) []byte {
-		return append([]byte("$"), doubleDollarSignsRegexp.FindSubmatch(s)[1]...)
-	})
-
 	var err error
-
-	out = envVarRegexp.ReplaceAllFunc(out, func(s []byte) []byte {
-		data, matchErr := expandEnvMatch(envVarRegexp.FindSubmatch(s), validationRegexp)
+	out := tokenRegexp.ReplaceAllFunc(input, func(s []byte) []byte {
+		match := tokenRegexp.FindSubmatch(s)
+		if len(match[3]) > 0 {
+			n := len(match[3])
+			return bytes.Repeat([]byte("$"), n/dollarPairDivisor+n%dollarPairDivisor)
+		}
+		data, matchErr := expandEnvMatch(match, validationRegexp)
 		if matchErr != nil {
 			err = matchErr
 		}
