@@ -1738,6 +1738,48 @@ func fastPath() {
 		_, err := newTestPhase().applyRawRule(t.Context(), r, root)
 		require.NoError(t, err)
 	})
+
+	t.Run("allows non-nosplit calls inside injected systemstack closure", func(t *testing.T) {
+		root := parseFile(t, `package runtime
+
+func splitHelper() {}
+
+//go:nosplit
+func systemstack(fn func()) {}
+
+//go:nosplit
+func fastPath() {
+	println("work")
+}
+`)
+		r := &rule.InstRawRule{
+			InstBaseRule: rule.InstBaseRule{Name: "inject_systemstack"},
+			Func:         "fastPath",
+			Raw:          `systemstack(func() { splitHelper() })`,
+		}
+		_, err := newTestPhase().applyRawRule(t.Context(), r, root)
+		require.NoError(t, err)
+	})
+
+	t.Run("rejects non-nosplit calls inside immediately invoked injected closure", func(t *testing.T) {
+		root := parseFile(t, `package runtime
+
+func splitHelper() {}
+
+//go:nosplit
+func fastPath() {
+	println("work")
+}
+`)
+		r := &rule.InstRawRule{
+			InstBaseRule: rule.InstBaseRule{Name: "inject_iife"},
+			Func:         "fastPath",
+			Raw:          `func() { splitHelper() }()`,
+		}
+		_, err := newTestPhase().applyRawRule(t.Context(), r, root)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "splitHelper")
+	})
 }
 
 func TestApplyRawRule_DotImportConflictSurfacesAsAnError(t *testing.T) {

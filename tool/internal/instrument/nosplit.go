@@ -248,6 +248,14 @@ func collectScopedStmtCalls(stmts []dst.Stmt, enclosing scopeBinding) []scopedNo
 
 	dstutil.Apply(wrapper, func(cursor *dstutil.Cursor) bool {
 		node := cursor.Node()
+		if _, ok := node.(*dst.FuncLit); ok {
+			// Skip deferred/passed closures (e.g., systemstack(func() { ... })); they run
+			// in their own stack frame rather than the enclosing //go:nosplit frame.
+			// Immediately-invoked func literals still execute synchronously here.
+			if call, isCall := cursor.Parent().(*dst.CallExpr); !isCall || call.Fun != node {
+				return false
+			}
+		}
 		if call, ok := node.(*dst.CallExpr); ok {
 			calls = append(calls, scopedNosplitCall{
 				expr:       call,
