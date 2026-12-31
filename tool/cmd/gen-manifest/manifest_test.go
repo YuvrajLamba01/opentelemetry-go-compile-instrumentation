@@ -596,6 +596,64 @@ rule:
 	require.True(t, module.IsPseudoVersion(got[1].Version), "expected pseudoversion, got %s", got[1].Version)
 }
 
+func TestGenerate_IgnoresNestedSubmoduleTagsForPseudoversion(t *testing.T) {
+	root, evalErr := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, evalErr)
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, args...)...)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %v: %s", args, string(out))
+	}
+	run("init")
+	run("config", "user.name", "test")
+	run("config", "user.email", "test@example.com")
+
+	instDir := filepath.Join(root, "instrumentation")
+	writeModule(t, instDir, "mod", "example.com/mod")
+	writeRuleFile(t, instDir, "mod/otelc.yaml", `
+rule:
+  target: example.com/target
+`)
+	writeModule(t, instDir, "mod/v2", "example.com/mod/v2")
+	writeRuleFile(t, instDir, "mod/v2/otelc.yaml", `
+rule:
+  target: example.com/target/v2
+`)
+
+	run("add", ".")
+	run("-c", "commit.gpgsign=false", "commit", "-m", "v1 release")
+	run("-c", "tag.gpgsign=false", "tag", "instrumentation/mod/v1.0.0")
+
+	writeRuleFile(t, instDir, "mod/v2/extra.txt", "nested release\n")
+	run("add", ".")
+	run("-c", "commit.gpgsign=false", "commit", "-m", "v2 release")
+	run("-c", "tag.gpgsign=false", "tag", "instrumentation/mod/v2/v2.0.0")
+
+	writeRuleFile(t, instDir, "mod/extra.txt", "post-release commit\n")
+	run("add", ".")
+	run("-c", "commit.gpgsign=false", "commit", "-m", "post-release")
+
+	got, err := Generate(instDir)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+
+	require.Equal(t, "example.com/mod", got[0].ModulePath)
+	require.True(
+		t,
+		strings.HasPrefix(got[0].Version, "v1.0.1-0."),
+		"expected v1.0.1-0.* pseudoversion for parent module, got %s",
+		got[0].Version,
+	)
+	require.Equal(t, "example.com/mod/v2", got[1].ModulePath)
+	require.True(
+		t,
+		strings.HasPrefix(got[1].Version, "v2.0.1-0."),
+		"expected v2.0.1-0.* pseudoversion for nested v2 module, got %s",
+		got[1].Version,
+	)
+}
+
 func compareEntries(a, b Entry) int {
 	if cmp := strings.Compare(a.ModulePath, b.ModulePath); cmp != 0 {
 		return cmp

@@ -219,6 +219,8 @@ func resolveSubmodulePseudoversion(repoRoot, subDir string, ci *commitInfo) stri
 		"--tags",
 		"--match",
 		pattern,
+		"--exclude",
+		subDir+"/*/*",
 		"HEAD",
 	)
 	out, err := cmd.Output()
