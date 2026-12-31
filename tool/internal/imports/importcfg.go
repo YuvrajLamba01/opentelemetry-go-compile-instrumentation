@@ -65,11 +65,12 @@ func parse(r io.Reader) (ImportConfig, error) {
 			reg.Extras = append(reg.Extras, line)
 			continue
 		}
+		data = strings.TrimSpace(data)
 
 		switch directive {
 		case "packagefile":
 			importPath, archive, hasEq := strings.Cut(data, "=")
-			if !hasEq {
+			if !hasEq || importPath == "" || archive == "" {
 				reg.Extras = append(reg.Extras, line)
 				continue
 			}
@@ -81,7 +82,7 @@ func parse(r io.Reader) (ImportConfig, error) {
 
 		case "importmap":
 			importPath, mappedTo, hasEq := strings.Cut(data, "=")
-			if !hasEq {
+			if !hasEq || importPath == "" || mappedTo == "" {
 				reg.Extras = append(reg.Extras, line)
 				continue
 			}

@@ -35,6 +35,34 @@ modinfo "abc123"
 	assert.Equal(t, []string{`modinfo "abc123"`}, cfg.Extras)
 }
 
+func TestParse_WhitespaceAndEmptyEntries(t *testing.T) {
+	input := `packagefile  example.com/pkg=/path/to/pkg.a
+packagefile	example.com/tab=/path/to/tab.a
+importmap   example.com/old=example.com/new
+packagefile =/path/to/empty-key.a
+packagefile example.com/empty-val=
+importmap =example.com/new
+importmap example.com/old=
+`
+
+	cfg, err := parse(bytes.NewReader([]byte(input)))
+	require.NoError(t, err)
+
+	assert.Equal(t, "/path/to/pkg.a", cfg.PackageFile["example.com/pkg"])
+	assert.Equal(t, "example.com/new", cfg.ImportMap["example.com/old"])
+	assert.NotContains(t, cfg.PackageFile, " example.com/pkg")
+	assert.NotContains(t, cfg.PackageFile, "")
+	assert.NotContains(t, cfg.ImportMap, " example.com/old")
+	assert.NotContains(t, cfg.ImportMap, "")
+	assert.Equal(t, []string{
+		"packagefile\texample.com/tab=/path/to/tab.a",
+		"packagefile =/path/to/empty-key.a",
+		"packagefile example.com/empty-val=",
+		"importmap =example.com/new",
+		"importmap example.com/old=",
+	}, cfg.Extras)
+}
+
 func TestParseImportCfg_MissingFile(t *testing.T) {
 	_, err := ParseImportCfg(filepath.Join(t.TempDir(), "does-not-exist"))
 	require.Error(t, err)
